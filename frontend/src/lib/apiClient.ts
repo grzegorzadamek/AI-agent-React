@@ -1,4 +1,10 @@
-import type { DashboardStats, UserProfile } from '../types'
+import type {
+  DashboardStats,
+  Monitor,
+  MonitorCheck,
+  NotificationSettings,
+  UserProfile,
+} from '../types'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api').replace(
   /\/$/,
@@ -33,6 +39,7 @@ const buildHeaders = () => {
 }
 
 const requestInit = (): RequestInit => ({
+  cache: 'no-store',
   credentials: 'include',
   headers: buildHeaders(),
 })
@@ -73,6 +80,67 @@ export const fetchDashboardStats = async (): Promise<DashboardStats> => {
   }
 
   return parseApiPayload<DashboardStats>(response)
+}
+
+export const fetchMonitors = async (): Promise<Monitor[]> => {
+  const response = await requestWithAuth(`${apiBaseUrl}/monitors`, requestInit())
+  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
+  return parseApiPayload<Monitor[]>(response)
+}
+
+export const fetchMonitorHistory = async (id: string): Promise<MonitorCheck[]> => {
+  const response = await requestWithAuth(
+    `${apiBaseUrl}/monitors/${encodeURIComponent(id)}/history`,
+    requestInit(),
+  )
+  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
+  return parseApiPayload<MonitorCheck[]>(response)
+}
+
+export const fetchNotificationSettings = async (): Promise<NotificationSettings> => {
+  const response = await requestWithAuth(`${apiBaseUrl}/notification-settings`, requestInit())
+  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
+  return parseApiPayload<NotificationSettings>(response)
+}
+
+export const updateNotificationSettings = async (
+  alertEmail: string,
+): Promise<NotificationSettings> => {
+  const response = await requestWithAuth(`${apiBaseUrl}/notification-settings`, {
+    ...requestInit(),
+    method: 'PUT',
+    body: JSON.stringify({ alertEmail }),
+  })
+  if (!response.ok) {
+    const payload = await parseJson<ApiEnvelope<never>>(response)
+    throw new ApiError(payload.error?.message ?? `API error: ${response.status}`, response.status)
+  }
+  return parseApiPayload<NotificationSettings>(response)
+}
+
+export const addMonitor = async (input: {
+  name: string
+  url: string
+  intervalSeconds: number
+}): Promise<Monitor> => {
+  const response = await requestWithAuth(`${apiBaseUrl}/monitors`, {
+    ...requestInit(),
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  if (!response.ok) {
+    const payload = await parseJson<ApiEnvelope<never>>(response)
+    throw new ApiError(payload.error?.message ?? `API error: ${response.status}`, response.status)
+  }
+  return parseApiPayload<Monitor>(response)
+}
+
+export const deleteMonitor = async (id: string) => {
+  const response = await requestWithAuth(`${apiBaseUrl}/monitors/${encodeURIComponent(id)}`, {
+    ...requestInit(),
+    method: 'DELETE',
+  })
+  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
 }
 
 export const fetchCurrentUser = async () => {

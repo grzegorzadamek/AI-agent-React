@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { fetchCurrentUser, fetchDashboardStats, logoutFromApi } from '../lib/apiClient'
+import { fetchCurrentUser, logoutFromApi } from '../lib/apiClient'
 import { authStorage } from '../utils/authStorage'
 import { buildGoogleOAuthUrl, getStoredAuthUser, persistAuthSession } from '../lib/auth'
 import type { UserProfile } from '../types'
 
-type AuthStep = 'idle' | 'redirecting' | 'authenticating' | 'success'
 type CallbackStatus = 'processing' | 'error'
 
 const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000
@@ -25,7 +24,6 @@ export function useAuth() {
     }
   })
 
-  const [authStep, setAuthStep] = useState<AuthStep>('idle')
   const [callbackStatus, setCallbackStatus] = useState<CallbackStatus>('processing')
   const [sessionNotice, setSessionNotice] = useState<string | null>(null)
   const [accessDeniedEmail, setAccessDeniedEmail] = useState<string | null>(null)
@@ -39,7 +37,6 @@ export function useAuth() {
   const clearSession = useCallback(
     (reason: 'expired' | 'logout' = 'expired') => {
       setAuthUser(null)
-      setAuthStep('idle')
       setSessionNotice(reason === 'expired' ? t('auth.sessionExpired') : null)
       setAccessDeniedEmail(null)
       authStorage.clearSession()
@@ -143,28 +140,10 @@ export function useAuth() {
   const loginMutation = useMutation({
     mutationFn: async () => {
       clearSession('logout')
-      setAuthStep('redirecting')
       const oauthUrl = buildGoogleOAuthUrl()
       window.location.assign(oauthUrl)
       return null
     },
-    onError: () => {
-      setAuthStep('idle')
-    },
-  })
-
-  const dashboardQuery = useQuery({
-    queryKey: ['dashboard-stats', authUser?.email],
-    queryFn: async () => {
-      if (!authUser) throw new Error(t('auth.missingContext'))
-
-      const stats = await fetchDashboardStats()
-      touchSession()
-      return stats
-    },
-    enabled: Boolean(authUser && authStorage.isSessionValid()),
-    staleTime: 60_000,
-    retry: false,
   })
 
   const handleGoogleLogin = useCallback(() => {
@@ -191,13 +170,11 @@ export function useAuth() {
     if (error) {
       queueMicrotask(() => {
         setCallbackStatus('error')
-        setAuthStep('idle')
       })
       return undefined
     }
 
     queueMicrotask(() => {
-      setAuthStep('authenticating')
       setCallbackStatus('processing')
     })
 
@@ -208,16 +185,13 @@ export function useAuth() {
         touchSession()
         queueMicrotask(() => {
           setAuthUser(authenticatedUser)
-          setAuthStep('success')
           setAccessDeniedEmail(null)
         })
-        await queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
         navigate('/dashboard', { replace: true })
       } catch (fetchError) {
         queueMicrotask(() => {
           clearSession('logout')
           setCallbackStatus('error')
-          setAuthStep('idle')
           navigate('/access-denied', { replace: true })
         })
         console.error(fetchError)
@@ -225,7 +199,7 @@ export function useAuth() {
         setIsSessionReady(true)
       }
     })()
-  }, [clearSession, location.pathname, location.search, navigate, queryClient, touchSession])
+  }, [clearSession, location.pathname, location.search, navigate, touchSession])
 
   const handleLogout = useCallback(async () => {
     skipHydrationRef.current = true
@@ -246,11 +220,9 @@ export function useAuth() {
 
   return {
     authUser,
-    authStep,
     callbackStatus,
     sessionNotice,
     accessDeniedEmail,
-    dashboardQuery,
     loginMutation,
     handleGoogleLogin,
     handleLogout,

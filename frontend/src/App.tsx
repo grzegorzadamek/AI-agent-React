@@ -9,11 +9,9 @@ import { useAuth } from './hooks/useAuth'
 function App() {
   const {
     authUser,
-    authStep,
     callbackStatus,
     sessionNotice,
     accessDeniedEmail,
-    dashboardQuery,
     loginMutation,
     handleGoogleLogin,
     handleLogout,
@@ -31,7 +29,6 @@ function App() {
           <LoginPage
             onLogin={handleGoogleLogin}
             isLoading={loginMutation.isPending}
-            authStep={authStep}
             sessionNotice={sessionNotice}
           />
         }
@@ -49,8 +46,6 @@ function App() {
           >
             <DashboardPage
               user={authUser!}
-              stats={dashboardQuery.data}
-              isLoading={dashboardQuery.isLoading}
               onLogout={handleLogout}
             />
           </ProtectedRoute>

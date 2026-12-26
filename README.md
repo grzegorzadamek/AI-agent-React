@@ -2,6 +2,27 @@
 
 This project uses a React frontend and an Express backend with Google OAuth, cookie-backed sessions, Firebase persistence, and a local mock fallback for development helpers.
 
+## Uptime monitoring
+
+The authenticated dashboard can monitor up to 10 public HTTP/HTTPS URLs per account. Checks run every 1, 5, or 15 minutes, record response time and SSL certificate validity, and keep the latest check history in Firestore. A site is marked down and an alert is sent after three consecutive failed checks; a recovery message is sent when it comes back up.
+
+Run the API and monitor worker as separate backend processes. For local development:
+
+```bash
+cd backend
+npm run dev
+# In a second terminal:
+npm run worker:dev
+```
+
+Both processes need the backend's Firebase configuration. The worker must run continuously for scheduled checks. Users can change their alert recipient in the dashboard; it defaults to their Google sign-in email. To deliver alerts, configure `RESEND_API_KEY` and a verified `ALERT_FROM_EMAIL` address for Resend in the backend environment. The dashboard indicates when delivery is not configured, and the worker retries unsent status alerts on later checks.
+
+Only public IP addresses are accepted. Private, loopback, link-local, and reserved addresses are rejected both when adding a monitor and when following redirects during checks.
+
+The authenticated monitor API provides `GET /api/monitors`, `POST /api/monitors` (`name`, `url`, and `intervalSeconds`), `GET /api/monitors/:id/history`, and `DELETE /api/monitors/:id`. Alert recipients are managed with `GET /api/notification-settings` and `PUT /api/notification-settings` (`alertEmail`). The dashboard displays the latest 20 checks per monitor.
+
+For a built deployment, run `npm run build`, then use `npm start` for the API and `npm run worker` for the worker. Deploy both processes with the same Firebase project and email-alert environment variables.
+
 ## Security model
 
 - Use Google OAuth Authorization Code flow with server-side state validation.
