@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addMonitor, deleteMonitor, fetchMonitors } from '../lib/apiClient'
+import { summarizeMonitors } from '../utils/monitorStats'
 
 export function useMonitorDashboard() {
   const queryClient = useQueryClient()
@@ -30,14 +31,10 @@ export function useMonitorDashboard() {
   })
 
   const monitors = monitorsQuery.data ?? []
-  const upCount = monitors.filter((monitor) => monitor.status === 'up').length
-  const downMonitors = monitors.filter((monitor) => monitor.status === 'down')
-  const measured = monitors.filter((monitor) => monitor.responseTimeMs !== null)
-  const averageMs = measured.length
-    ? Math.round(
-        measured.reduce((sum, monitor) => sum + (monitor.responseTimeMs ?? 0), 0) / measured.length,
-      )
-    : null
+  const { upCount, downMonitors, averageMs } = useMemo(
+    () => summarizeMonitors(monitorsQuery.data ?? []),
+    [monitorsQuery.data],
+  )
   const errorMessage =
     addMutation.error instanceof Error
       ? addMutation.error.message

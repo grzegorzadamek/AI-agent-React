@@ -13,32 +13,46 @@ const ipv4ToBigInt = (address: string) =>
     .split('.')
     .reduce((result, part) => (result << 8n) | BigInt(Number(part)), 0n)
 
-const isInIpv4Range = (address: string, network: string, prefix: number) => {
+const isInIpv4Range = (address: bigint, network: bigint, prefix: number) => {
   const mask = (0xffffffffn << BigInt(32 - prefix)) & 0xffffffffn
-  return (ipv4ToBigInt(address) & mask) === (ipv4ToBigInt(network) & mask)
+  return (address & mask) === (network & mask)
 }
+
+const BLOCKED_IPV4_RANGES: readonly (readonly [string, number])[] = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+]
+const BLOCKED_IPV4_NETWORKS = BLOCKED_IPV4_RANGES.map(
+  ([network, prefix]) => [ipv4ToBigInt(network), prefix] as const,
+)
 
 const isPublicIpv4 = (address: string) => {
-  const blockedRanges: Array<[string, number]> = [
-    ['0.0.0.0', 8],
-    ['10.0.0.0', 8],
-    ['100.64.0.0', 10],
-    ['127.0.0.0', 8],
-    ['169.254.0.0', 16],
-    ['172.16.0.0', 12],
-    ['192.0.0.0', 24],
-    ['192.0.2.0', 24],
-    ['192.88.99.0', 24],
-    ['192.168.0.0', 16],
-    ['198.18.0.0', 15],
-    ['198.51.100.0', 24],
-    ['203.0.113.0', 24],
-    ['224.0.0.0', 4],
-    ['240.0.0.0', 4],
-  ]
-
-  return !blockedRanges.some(([network, prefix]) => isInIpv4Range(address, network, prefix))
+  const value = ipv4ToBigInt(address)
+  return !BLOCKED_IPV4_NETWORKS.some(([network, prefix]) => isInIpv4Range(value, network, prefix))
 }
+
+const IPV6_SPECIAL_USE_RANGES = [
+  [0x20010000000000000000000000000000n, 23],
+  [0x20010db8000000000000000000000000n, 32],
+  [0x20020000000000000000000000000000n, 16],
+  [0x3fff0000000000000000000000000000n, 20],
+] as const
+
+const isInIpv6Range = (address: bigint, network: bigint, prefix: number) =>
+  (address >> BigInt(128 - prefix)) === (network >> BigInt(128 - prefix))
 
 const ipv6ToBigInt = (address: string) => {
   let normalized = address.toLowerCase().split('%')[0]
@@ -61,16 +75,13 @@ const ipv6ToBigInt = (address: string) => {
 const isPublicIpv6 = (address: string) => {
   const value = ipv6ToBigInt(address)
   if (value === null) return false
-  const isInRange = (network: bigint, prefix: number) =>
-    (value >> BigInt(128 - prefix)) === (network >> BigInt(128 - prefix))
   const globalUnicast = (value >> 125n) === 0b001n
-  const specialUseRanges = [
-    [0x20010000000000000000000000000000n, 23],
-    [0x20010db8000000000000000000000000n, 32],
-    [0x20020000000000000000000000000000n, 16],
-    [0x3fff0000000000000000000000000000n, 20],
-  ] as const
-  return globalUnicast && !specialUseRanges.some(([network, prefix]) => isInRange(network, prefix))
+  return (
+    globalUnicast &&
+    !IPV6_SPECIAL_USE_RANGES.some(([network, prefix]) =>
+      isInIpv6Range(value, network, prefix),
+    )
+  )
 }
 
 export const isPublicAddress = (address: string) => {
