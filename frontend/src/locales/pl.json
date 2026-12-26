@@ -4,7 +4,7 @@
     "title": "Dbaj o ciągłość działania swoich stron.",
     "description": "Dostępność stron, szybkość odpowiedzi i certyfikaty SSL pod kontrolą — w jednym przejrzystym panelu.",
     "securityTitle": "Spokój, który działa w tle",
-    "securityDescription": "Automatyczne kontrole co 1, 5 lub 15 minut pomagają szybko wychwycić problemy. Po trzech nieudanych próbach otrzymasz alert e-mail. Historię i status certyfikatów sprawdzisz w panelu.",
+    "securityDescription": "Automatyczne kontrole co 5 lub 15 minut pomagają szybko wychwycić problemy. Po trzech nieudanych próbach otrzymasz alert e-mail. Historię i status certyfikatów sprawdzisz w panelu.",
     "welcomeBack": "Twoje centrum kontroli",
     "heading": "Zadbaj o ciągłość działania",
     "instructions": "Zaloguj się, dodaj adres swojej strony i zacznij śledzić jej dostępność oraz certyfikat SSL.",
