@@ -21,7 +21,7 @@ Only public IP addresses are accepted. Private, loopback, link-local, and reserv
 
 The authenticated monitor API provides `GET /api/monitors`, `POST /api/monitors` (`name`, `url`, and `intervalSeconds`), `GET /api/monitors/:id/history`, and `DELETE /api/monitors/:id`. Alert recipients are managed with `GET /api/notification-settings` and `PUT /api/notification-settings` (`alertEmail`). The dashboard displays the latest 20 checks per monitor.
 
-For a built deployment, run `npm run build`, then use `npm start` for the API and `npm run worker` for the worker. Deploy both processes with the same Firebase project and email-alert environment variables.
+For a built non-Vercel deployment, run `npm run build`, then use `npm start` for the API and `npm run worker` for the worker. Deploy both processes with the same Firebase project and email-alert environment variables.
 
 ## Application layers
 
@@ -285,6 +285,11 @@ ALLOWED_EMAILS=allowed@example.com
 2. In the frontend project's Vercel environment variables, set `VITE_API_BASE_URL=/api`. The frontend Vercel rewrite proxies these requests to the backend so session cookies remain first-party.
 3. Set the backend's `FRONTEND_URL` to the frontend's public URL.
 4. Set the backend's `GOOGLE_REDIRECT_URI` to `https://ai-agent-react-alpha.vercel.app/api/auth/google/callback` and add the exact same URL to the OAuth client's Authorized redirect URIs in Google Cloud Console.
+5. Keep the backend Vercel project's root directory set to `backend/`. Its `vercel.json` deploys the monitor worker as a Daemon alongside the API.
+
+The Daemon builds from `backend/Dockerfile` and runs `npm run worker`. Set the backend's required environment variables in Vercel, including `FIREBASE_SERVICE_ACCOUNT_JSON`; do not include credentials in the container image. After deployment, verify that one `monitor-worker` instance is running under the backend project's **Daemons** tab. The configured region is `fra1`; change it if another region is closer to your Firestore database.
+
+Vercel Daemons are in public beta. On the Hobby plan, one continuously running 1 GiB instance can use up its monthly 420 GB-hour provisioned-memory quota after about 17.5 days, so use a plan/quota suitable for uninterrupted monitoring.
 
 ### 5) Start the backend
 
