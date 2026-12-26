@@ -11,15 +11,6 @@ const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/
   '',
 )
 
-type ApiEnvelope<T> = {
-  success: boolean
-  data: T
-  error?: {
-    code: string
-    message: string
-  }
-}
-
 export class ApiError extends Error {
   readonly status: number
 
@@ -50,149 +41,138 @@ type AuthRequestOptions = {
 
 let refreshPromise: Promise<void> | null = null
 
-const parseJson = async <T>(response: Response): Promise<T> => {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+const parseJson = async (response: Response): Promise<unknown> => {
   const text = await response.text()
   try {
-    return text ? (JSON.parse(text) as T) : ({} as T)
+    return text ? JSON.parse(text) : null
   } catch {
-    throw new Error('Invalid JSON response')
+    throw new ApiError('Invalid JSON response', response.status)
   }
 }
 
-const parseApiPayload = async <T>(response: Response): Promise<T> => {
-  const payload = await parseJson<ApiEnvelope<T>>(response)
-
-  if (!payload.success) {
-    throw new Error(payload.error?.message ?? 'API request failed')
-  }
-
-  return payload.data
+const getApiErrorMessage = (payload: unknown) => {
+  if (!isRecord(payload) || !isRecord(payload.error)) return null
+  return typeof payload.error.message === 'string' ? payload.error.message : null
 }
 
-export const fetchDashboardStats = async (): Promise<DashboardStats> => {
-  const response = await requestWithAuth(`${apiBaseUrl}/dashboard`, {
-    ...requestInit(),
-    method: 'GET',
-  })
+const parseApiPayload = <T>(payload: unknown): T => {
+  if (!isRecord(payload) || payload.success !== true || !('data' in payload)) {
+    throw new ApiError('Invalid API response', 502)
+  }
 
+  return payload.data as T
+}
+
+const requestJson = async <T>(
+  url: string,
+  init: RequestInit,
+  options: AuthRequestOptions & { authenticated?: boolean } = {},
+): Promise<T> => {
+  const response =
+    options.authenticated === false
+      ? await fetch(url, init)
+      : await requestWithAuth(url, init, options)
+  const payload = await parseJson(response)
   if (!response.ok) {
-    throw new ApiError(`API error: ${response.status}`, response.status)
+    throw new ApiError(
+      getApiErrorMessage(payload) ?? `API error: ${response.status}`,
+      response.status,
+    )
   }
-
-  return parseApiPayload<DashboardStats>(response)
+  return parseApiPayload<T>(payload)
 }
+
+const requestWithoutResponseBody = async (
+  url: string,
+  init: RequestInit,
+  options: AuthRequestOptions = {},
+) => {
+  const response = await requestWithAuth(url, init, options)
+  if (response.ok) return
+  const payload = await parseJson(response)
+  throw new ApiError(
+    getApiErrorMessage(payload) ?? `API error: ${response.status}`,
+    response.status,
+  )
+}
+
+export const fetchDashboardStats = () =>
+  requestJson<DashboardStats>(`${apiBaseUrl}/dashboard`, requestInit())
 
 export const fetchMonitors = async (): Promise<Monitor[]> => {
-  const response = await requestWithAuth(`${apiBaseUrl}/monitors`, requestInit())
-  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
-  return parseApiPayload<Monitor[]>(response)
+  return requestJson<Monitor[]>(`${apiBaseUrl}/monitors`, requestInit())
 }
 
-export const fetchMonitorHistory = async (id: string): Promise<MonitorCheck[]> => {
-  const response = await requestWithAuth(
+export const fetchMonitorHistory = (id: string): Promise<MonitorCheck[]> =>
+  requestJson<MonitorCheck[]>(
     `${apiBaseUrl}/monitors/${encodeURIComponent(id)}/history`,
     requestInit(),
   )
-  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
-  return parseApiPayload<MonitorCheck[]>(response)
-}
 
-export const fetchNotificationSettings = async (): Promise<NotificationSettings> => {
-  const response = await requestWithAuth(`${apiBaseUrl}/notification-settings`, requestInit())
-  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
-  return parseApiPayload<NotificationSettings>(response)
-}
+export const fetchNotificationSettings = () =>
+  requestJson<NotificationSettings>(`${apiBaseUrl}/notification-settings`, requestInit())
 
-export const updateNotificationSettings = async (
-  alertEmail: string,
-): Promise<NotificationSettings> => {
-  const response = await requestWithAuth(`${apiBaseUrl}/notification-settings`, {
+export const updateNotificationSettings = (alertEmail: string) =>
+  requestJson<NotificationSettings>(`${apiBaseUrl}/notification-settings`, {
     ...requestInit(),
     method: 'PUT',
     body: JSON.stringify({ alertEmail }),
   })
-  if (!response.ok) {
-    const payload = await parseJson<ApiEnvelope<never>>(response)
-    throw new ApiError(payload.error?.message ?? `API error: ${response.status}`, response.status)
-  }
-  return parseApiPayload<NotificationSettings>(response)
-}
 
 export const addMonitor = async (input: {
   name: string
   url: string
   intervalSeconds: number
 }): Promise<Monitor> => {
-  const response = await requestWithAuth(`${apiBaseUrl}/monitors`, {
+  return requestJson<Monitor>(`${apiBaseUrl}/monitors`, {
     ...requestInit(),
     method: 'POST',
     body: JSON.stringify(input),
   })
-  if (!response.ok) {
-    const payload = await parseJson<ApiEnvelope<never>>(response)
-    throw new ApiError(payload.error?.message ?? `API error: ${response.status}`, response.status)
-  }
-  return parseApiPayload<Monitor>(response)
 }
 
-export const deleteMonitor = async (id: string) => {
-  const response = await requestWithAuth(`${apiBaseUrl}/monitors/${encodeURIComponent(id)}`, {
+export const deleteMonitor = (id: string) =>
+  requestWithoutResponseBody(`${apiBaseUrl}/monitors/${encodeURIComponent(id)}`, {
     ...requestInit(),
     method: 'DELETE',
   })
-  if (!response.ok) throw new ApiError(`API error: ${response.status}`, response.status)
-}
 
-export const fetchCurrentUser = async () => {
-  const response = await requestWithAuth(`${apiBaseUrl}/me`, requestInit(), {
+export const fetchCurrentUser = () =>
+  requestJson<UserProfile>(`${apiBaseUrl}/me`, requestInit(), {
     refreshOnUnauthorized: false,
   })
-  if (!response.ok) {
-    throw new ApiError(`API error: ${response.status}`, response.status)
-  }
-
-  return parseApiPayload<UserProfile>(response)
-}
 
 export const fetchPublicDashboardMessage = async (): Promise<string> => {
-  const response = await fetch(`${apiBaseUrl}/public/message`, {
-    ...requestInit(),
-    method: 'GET',
-  })
-
-  if (!response.ok) {
-    throw new ApiError(`API error: ${response.status}`, response.status)
-  }
-
-  const payload = await parseApiPayload<{ message: string }>(response)
+  const payload = await requestJson<{ message: string }>(
+    `${apiBaseUrl}/public/message`,
+    requestInit(),
+    { authenticated: false },
+  )
   return payload.message
 }
 
-export const submitDashboardMessageToApi = async (message: string) => {
-  const response = await requestWithAuth(`${apiBaseUrl}/dashboard/message`, {
-    ...requestInit(),
-    method: 'POST',
-    body: JSON.stringify({ message }),
-  })
-
-  if (!response.ok) {
-    throw new ApiError(`API error: ${response.status}`, response.status)
-  }
-
-  return parseApiPayload<{ ok: boolean; message: string; progress?: number }>(response)
-}
+export const submitDashboardMessageToApi = (message: string) =>
+  requestJson<{ ok: boolean; message: string; progress?: number }>(
+    `${apiBaseUrl}/dashboard/message`,
+    {
+      ...requestInit(),
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    },
+  )
 
 export const refreshAccessToken = async () => {
-  const response = await fetch(`${apiBaseUrl}/auth/refresh`, {
-    ...requestInit(),
-    method: 'POST',
-  })
-
-  if (!response.ok) {
-    throw new ApiError(`API error: ${response.status}`, response.status)
-  }
-
-  await parseApiPayload<{ expiresIn: number }>(response)
+  await requestJson<{ expiresIn: number }>(
+    `${apiBaseUrl}/auth/refresh`,
+    {
+      ...requestInit(),
+      method: 'POST',
+    },
+    { authenticated: false },
+  )
 }
 
 const refreshOnce = async () => {
@@ -219,9 +199,12 @@ const requestWithAuth = async (
   return fetch(url, init)
 }
 
-export const logoutFromApi = async () => {
-  await fetch(`${apiBaseUrl}/auth/logout`, {
-    ...requestInit(),
-    method: 'POST',
-  })
-}
+export const logoutFromApi = () =>
+  requestWithoutResponseBody(
+    `${apiBaseUrl}/auth/logout`,
+    {
+      ...requestInit(),
+      method: 'POST',
+    },
+    { refreshOnUnauthorized: false },
+  )

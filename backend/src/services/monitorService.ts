@@ -1,42 +1,21 @@
 import { randomUUID } from 'node:crypto'
-import { db } from '../config/firebase.js'
-import { env } from '../config/env.js'
 import { checkMonitorUrl, resolvePublicAddresses } from './monitorChecker.js'
 import { getAlertEmail } from './notificationSettingsService.js'
 import { AppError } from '../utils/errors.js'
+import type { Monitor } from '../types/monitor.js'
+import {
+  claimDueMonitor,
+  createMonitorRecord,
+  deleteMonitorRecord,
+  getDueMonitorIds,
+  getMonitorHistoryRecords,
+  listMonitorRecords,
+  saveAlertedStatus,
+  saveMonitorCheck,
+} from '../repositories/monitorRepository.js'
+import { sendAlert } from './alertDeliveryService.js'
 
-export type Monitor = {
-  id: string
-  ownerEmail: string
-  name: string
-  url: string
-  intervalSeconds: number
-  enabled: boolean
-  status: 'pending' | 'up' | 'down'
-  consecutiveFailures: number
-  responseTimeMs: number | null
-  statusCode: number | null
-  checkedAt: string | null
-  nextCheckAt: string
-  error: string | null
-  ssl: {
-    valid: boolean
-    expiresAt: string | null
-    daysRemaining: number | null
-    error: string | null
-  } | null
-  alertedStatus?: 'up' | 'down'
-  createdAt: string
-}
-
-const COLLECTION = 'monitors'
-
-const getDb = () => {
-  if (!db) {
-    throw new AppError(503, 'MONITOR_STORAGE_UNAVAILABLE', 'Firestore jest wymagany do korzystania z monitorów.')
-  }
-  return db
-}
+export type { Monitor } from '../types/monitor.js'
 
 export const createMonitor = async (
   ownerEmail: string,
@@ -52,12 +31,10 @@ export const createMonitor = async (
       error instanceof Error ? error.message : 'Nie udało się zweryfikować adresu URL.',
     )
   }
-  const firestore = getDb()
-  const existing = await firestore
-    .collection(COLLECTION)
-    .where('ownerEmail', '==', normalizedEmail)
-    .get()
-  if (existing.size >= 10) throw new Error('Możesz dodać maksymalnie 10 monitorów.')
+  const existing = await listMonitorRecords(normalizedEmail)
+  if (existing.length >= 10) {
+    throw new AppError(409, 'MONITOR_LIMIT_REACHED', 'Możesz dodać maksymalnie 10 monitorów.')
+  }
 
   const now = new Date().toISOString()
   const monitor: Monitor = {
@@ -77,87 +54,20 @@ export const createMonitor = async (
     ssl: null,
     createdAt: now,
   }
-  await firestore.collection(COLLECTION).doc(monitor.id).create(monitor)
+  await createMonitorRecord(monitor)
   return monitor
 }
 
-export const listMonitors = async (ownerEmail: string) => {
-  const snapshot = await getDb()
-    .collection(COLLECTION)
-    .where('ownerEmail', '==', ownerEmail.toLowerCase())
-    .get()
-  return snapshot.docs
-    .map((document) => document.data() as Monitor)
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-}
-
-export const removeMonitor = async (ownerEmail: string, id: string) => {
-  const firestore = getDb()
-  const ref = firestore.collection(COLLECTION).doc(id)
-  const snapshot = await ref.get()
-  if (!snapshot.exists || snapshot.get('ownerEmail') !== ownerEmail.toLowerCase()) return false
-  await firestore.recursiveDelete(ref)
-  return true
-}
-
-export const getMonitorHistory = async (ownerEmail: string, id: string) => {
-  const ref = getDb().collection(COLLECTION).doc(id)
-  const monitor = await ref.get()
-  if (!monitor.exists || monitor.get('ownerEmail') !== ownerEmail.toLowerCase()) return null
-  const history = await ref.collection('history').orderBy('checkedAt', 'desc').limit(20).get()
-  return history.docs.map((entry) => entry.data())
-}
-
-const sendAlert = async (email: string, subject: string, message: string) => {
-  const apiKey = env.RESEND_API_KEY
-  const from = env.ALERT_FROM_EMAIL
-  if (!apiKey || !from) {
-    throw new Error('Email alerts are not configured. Set RESEND_API_KEY and ALERT_FROM_EMAIL.')
-  }
-
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ from, to: email, subject, text: message }),
-    signal: AbortSignal.timeout(8000),
-  })
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null)
-    const details =
-      body && typeof body === 'object' && 'message' in body && typeof body.message === 'string'
-        ? body.message
-        : body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
-          ? body.error
-          : null
-    throw new Error(
-      `Resend returned HTTP ${response.status}${details ? `: ${details.slice(0, 500)}` : '.'}`,
-    )
-  }
-}
+export const listMonitors = listMonitorRecords
+export const removeMonitor = deleteMonitorRecord
+export const getMonitorHistory = getMonitorHistoryRecords
 
 export const processDueMonitors = async () => {
-  const firestore = getDb()
   const now = new Date().toISOString()
-  const due = await firestore
-    .collection(COLLECTION)
-    .where('nextCheckAt', '<=', now)
-    .limit(100)
-    .get()
+  const dueMonitorIds = await getDueMonitorIds(now)
 
-  const processDocument = async (document: FirebaseFirestore.QueryDocumentSnapshot) => {
-    const ref = document.ref
-    const claimed = await firestore.runTransaction(async (transaction) => {
-      const current = await transaction.get(ref)
-      const monitor = current.data() as Monitor | undefined
-      if (!monitor?.enabled || monitor.nextCheckAt > now) return null
-      transaction.update(ref, {
-        nextCheckAt: new Date(Date.now() + monitor.intervalSeconds * 1000).toISOString(),
-      })
-      return monitor
-    })
+  const processMonitor = async (monitorId: string) => {
+    const claimed = await claimDueMonitor(monitorId, now)
     if (!claimed) return
 
     try {
@@ -167,8 +77,7 @@ export const processDueMonitors = async () => {
         result = await checkMonitorUrl(claimed.url)
       }
       const consecutiveFailures = result.status === 'down' ? claimed.consecutiveFailures + 1 : 0
-      const nextStatus =
-        result.status === 'up' ? 'up' : consecutiveFailures >= 3 ? 'down' : claimed.status
+      const nextStatus = result.status === 'up' ? 'up' : consecutiveFailures >= 3 ? 'down' : claimed.status
       const updated = {
         status: nextStatus,
         consecutiveFailures,
@@ -178,13 +87,7 @@ export const processDueMonitors = async () => {
         error: result.error,
         ssl: result.ssl,
       }
-      const saved = await firestore.runTransaction(async (transaction) => {
-        const current = await transaction.get(ref)
-        if (!current.exists) return false
-        transaction.update(ref, updated)
-        transaction.set(ref.collection('history').doc(), result)
-        return true
-      })
+      const saved = await saveMonitorCheck(claimed.id, updated, result)
       if (!saved) return
 
       if (nextStatus === 'down' && claimed.alertedStatus !== 'down') {
@@ -194,7 +97,7 @@ export const processDueMonitors = async () => {
           `Awaria: ${claimed.name}`,
           `${claimed.name} (${claimed.url}) nie odpowiada. ${result.error ?? ''}`,
         )
-        await ref.update({ alertedStatus: 'down' })
+        await saveAlertedStatus(claimed.id, 'down')
       } else if (result.status === 'up' && claimed.alertedStatus === 'down') {
         const alertEmail = await getAlertEmail(claimed.ownerEmail)
         await sendAlert(
@@ -202,7 +105,7 @@ export const processDueMonitors = async () => {
           `Przywrócono: ${claimed.name}`,
           `${claimed.name} (${claimed.url}) ponownie odpowiada.`,
         )
-        await ref.update({ alertedStatus: 'up' })
+        await saveAlertedStatus(claimed.id, 'up')
       }
       if (
         result.ssl &&
@@ -228,7 +131,7 @@ export const processDueMonitors = async () => {
     }
   }
 
-  for (let index = 0; index < due.docs.length; index += 10) {
-    await Promise.all(due.docs.slice(index, index + 10).map(processDocument))
+  for (let index = 0; index < dueMonitorIds.length; index += 10) {
+    await Promise.all(dueMonitorIds.slice(index, index + 10).map(processMonitor))
   }
 }

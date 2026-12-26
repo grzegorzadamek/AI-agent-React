@@ -4,20 +4,9 @@ import { isIP } from 'node:net'
 import type { LookupFunction } from 'node:net'
 import http from 'node:http'
 import https from 'node:https'
+import type { MonitorCheckResult } from '../types/monitor.js'
 
-export type MonitorCheckResult = {
-  status: 'up' | 'down'
-  checkedAt: string
-  responseTimeMs: number | null
-  statusCode: number | null
-  error: string | null
-  ssl: {
-    valid: boolean
-    expiresAt: string | null
-    daysRemaining: number | null
-    error: string | null
-  } | null
-}
+export type { MonitorCheckResult } from '../types/monitor.js'
 
 const ipv4ToBigInt = (address: string) =>
   address

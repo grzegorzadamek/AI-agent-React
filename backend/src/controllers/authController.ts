@@ -4,7 +4,7 @@ import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library'
 import { z } from 'zod'
 import { env } from '../config/env.js'
 import { signTokens, verifyRefreshToken } from '../services/tokenService.js'
-import { isRefreshTokenRevoked, revokeRefreshToken } from '../services/sessionService.js'
+import { consumeRefreshToken, revokeRefreshToken } from '../services/sessionService.js'
 import {
   getUserByEmail,
   isEmailAllowed,
@@ -70,10 +70,7 @@ export const googleLogin = (req: Request, res: Response) => {
     code_challenge_method: CodeChallengeMethod.S256,
   })
 
-  res.setHeader('Set-Cookie', [
-    oauthStateCookie(state, 600),
-    oauthVerifierCookie(codeVerifier, 600),
-  ])
+  res.setHeader('Set-Cookie', [oauthStateCookie(state, 600), oauthVerifierCookie(codeVerifier, 600)])
   return res.redirect(authUrl)
 }
 
@@ -99,7 +96,7 @@ export const googleCallback = async (req: Request, res: Response, next: NextFunc
     })
 
     const payload = ticket.getPayload()
-    if (!payload?.email || !payload.name) {
+    if (!payload?.email || !payload.name || payload.email_verified !== true) {
       throw new AppError(401, 'UNAUTHORIZED', 'Google profile is invalid')
     }
 
@@ -142,10 +139,6 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
 
     refreshSchema.parse({ refreshToken })
     const decoded = verifyRefreshToken(refreshToken)
-    if (await isRefreshTokenRevoked(refreshToken)) {
-      throw new AppError(401, 'UNAUTHORIZED', 'Refresh token has been revoked')
-    }
-
     const user = await getUserByEmail(decoded.email)
 
     if (!user) {
@@ -159,7 +152,10 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
       plan: user.plan,
       avatar: user.avatar,
     })
-    await revokeRefreshToken(refreshToken, (decoded.exp ?? Math.floor(Date.now() / 1000)) * 1000)
+    const consumed = await consumeRefreshToken(refreshToken, decoded.exp * 1000)
+    if (!consumed) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Refresh token has already been used')
+    }
     setSessionCookies(res, tokens)
 
     return res.json({
@@ -173,14 +169,23 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
   }
 }
 
-export const logout = async (req: Request, res: Response) => {
+export const logout = async (req: Request, res: Response, next: NextFunction) => {
   const refreshToken = getCookie(req.headers.cookie, REFRESH_TOKEN_COOKIE)
   if (refreshToken) {
+    let decoded: ReturnType<typeof verifyRefreshToken> | null = null
     try {
-      const decoded = verifyRefreshToken(refreshToken)
-      await revokeRefreshToken(refreshToken, (decoded.exp ?? Math.floor(Date.now() / 1000)) * 1000)
+      decoded = verifyRefreshToken(refreshToken)
     } catch {
-      // Clearing the cookies is still the correct logout result for an invalid token.
+      // Invalid cookies can be cleared without a revocation write.
+    }
+
+    if (decoded) {
+      try {
+        await revokeRefreshToken(refreshToken, decoded.exp * 1000)
+      } catch (error) {
+        clearSessionCookies(res)
+        return next(error)
+      }
     }
   }
 

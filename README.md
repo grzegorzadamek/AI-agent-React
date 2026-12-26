@@ -23,14 +23,26 @@ The authenticated monitor API provides `GET /api/monitors`, `POST /api/monitors`
 
 For a built deployment, run `npm run build`, then use `npm start` for the API and `npm run worker` for the worker. Deploy both processes with the same Firebase project and email-alert environment variables.
 
+## Application layers
+
+- React components render the dashboard; hooks own query state, mutations, and derived monitor statistics.
+- `lib/apiClient.ts` is the frontend HTTP boundary and applies a shared response/error contract.
+- Express middleware is configured in `src/app.ts`; `src/routes/` groups endpoints by domain and delegates to controllers.
+- Controllers validate HTTP input and map service results to HTTP responses.
+- Services own authentication, monitor lifecycle, and alert policy.
+- `src/repositories/` owns Firestore persistence; external email delivery is isolated in `alertDeliveryService.ts`.
+- `src/worker.ts` runs monitor checks independently from the request-serving process.
+
 ## Security model
 
-- Use Google OAuth Authorization Code flow with server-side state validation.
+- Use Google OAuth Authorization Code flow with server-side state and PKCE validation; only verified Google email addresses are accepted.
 - Exchange the authorization code on the backend.
-- Set short-lived access and refresh tokens in HttpOnly, SameSite cookies.
-- Validate access tokens on every protected request.
-- Rotate refresh tokens and revoke them on logout.
+- Set 15-minute access and 7-day refresh tokens in HttpOnly, SameSite cookies; production cookies also require HTTPS.
+- Validate the JWT algorithm and required claims on every protected request.
+- Rotate refresh tokens and persist revocations. If revocation state cannot be read or written, refresh/logout fails rather than treating the token as unrevoked.
+- Check the browser `Origin` on state-changing API routes; non-browser clients may omit the header.
 - Apply security headers, request-size limits, and endpoint-specific rate limits.
+- Restrict monitor checks to public IP addresses, pin DNS results for each request, and validate every redirect before following it.
 
 ## Endpoints
 
@@ -310,13 +322,13 @@ http://localhost:5173
 4. The backend sets HttpOnly cookies and redirects back to the frontend callback route
 5. The frontend calls `/api/me`, then requests data from the protected dashboard endpoint
 
-## Next steps before production
+## Production checklist
 
-1. Validate tokens on the backend for every protected route.
-2. Refresh tokens are rotated and revoked on logout. In production, Firebase must be configured; the backend does not fall back to in-memory persistence.
-3. Add CSRF protection if cookie settings change to `SameSite=None`.
-4. Add monitoring and structured logging.
-5. Use HTTPS in production.
+1. Use distinct, high-entropy JWT secrets and keep all credentials outside source control.
+2. Configure Firebase in production; Firestore-backed allowlists, monitor data, and refresh-token revocations are required.
+3. Keep the frontend origin, OAuth redirect URI, and CORS configuration aligned.
+4. Use HTTPS in production and review trusted proxy settings for the deployment platform.
+5. Add centralized monitoring and structured, redacted logs before scaling the worker horizontally.
 
 ## Copilot instructions for creating the Node.js backend
 

@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto'
-import { db } from '../config/firebase.js'
+import { AppError } from '../utils/errors.js'
+import {
+  consumeRefreshTokenRecord,
+  isSessionRepositoryAvailable,
+  saveRevokedSessionRecord,
+} from '../repositories/sessionRepository.js'
 
-const REVOKED_SESSIONS_COLLECTION = 'revokedSessions'
 const revokedInMemory = new Map<string, number>()
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -19,47 +23,34 @@ export const revokeRefreshToken = async (token: string, expiresAt: number) => {
   const hash = hashToken(token)
   revokedInMemory.set(hash, expiresAt)
 
-  if (db) {
+  if (isSessionRepositoryAvailable()) {
     try {
-      await db.collection(REVOKED_SESSIONS_COLLECTION).doc(hash).set({
-        expiresAt,
-        revokedAt: new Date().toISOString(),
-      })
-    } catch (error) {
-      console.warn('[sessionService] Failed to persist refresh token revocation.', error)
+      await saveRevokedSessionRecord(hash, expiresAt)
+    } catch {
+      throw new AppError(503, 'SESSION_STORAGE_UNAVAILABLE', 'Session revocation could not be persisted.')
     }
   }
 }
 
-export const isRefreshTokenRevoked = async (token: string) => {
+export const consumeRefreshToken = async (token: string, expiresAt: number) => {
   removeExpiredEntries()
   const hash = hashToken(token)
   const inMemoryExpiry = revokedInMemory.get(hash)
 
   if (inMemoryExpiry && inMemoryExpiry > Date.now()) {
-    return true
-  }
-
-  if (!db) {
     return false
   }
 
-  try {
-    const snapshot = await db.collection(REVOKED_SESSIONS_COLLECTION).doc(hash).get()
-    if (!snapshot.exists) {
-      return false
-    }
-
-    const data = snapshot.data() as { expiresAt?: number }
-    if (!data.expiresAt || data.expiresAt <= Date.now()) {
-      await snapshot.ref.delete()
-      return false
-    }
-
-    revokedInMemory.set(hash, data.expiresAt)
+  if (!isSessionRepositoryAvailable()) {
+    revokedInMemory.set(hash, expiresAt)
     return true
-  } catch (error) {
-    console.warn('[sessionService] Failed to read refresh token revocation.', error)
-    return Boolean(inMemoryExpiry && inMemoryExpiry > Date.now())
+  }
+
+  try {
+    const consumed = await consumeRefreshTokenRecord(hash, expiresAt)
+    if (consumed) revokedInMemory.set(hash, expiresAt)
+    return consumed
+  } catch {
+    throw new AppError(503, 'SESSION_STORAGE_UNAVAILABLE', 'Refresh token could not be safely rotated.')
   }
 }

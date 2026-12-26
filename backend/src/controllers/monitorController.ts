@@ -29,20 +29,12 @@ export const createMonitor = async (req: Request, res: Response, next: NextFunct
     if (!req.user?.email) throw new AppError(401, 'UNAUTHORIZED', 'User not authenticated')
     const parsed = createMonitorSchema.safeParse(req.body)
     if (!parsed.success) {
-      throw new AppError(
-        400,
-        'VALIDATION_ERROR',
-        'Podaj nazwę, poprawny adres URL i częstotliwość 1, 5 lub 15 minut.',
-      )
+      throw new AppError(400, 'VALIDATION_ERROR', 'Podaj nazwę, poprawny adres URL i częstotliwość 1, 5 lub 15 minut.')
     }
 
     const monitor = await createMonitorRecord(req.user.email, parsed.data)
     return res.status(201).json({ success: true, data: monitor })
   } catch (error) {
-    if (error instanceof AppError) return next(error)
-    if (error instanceof Error && error.message.includes('maksymalnie 10')) {
-      return next(new AppError(409, 'MONITOR_LIMIT_REACHED', error.message))
-    }
     return next(error)
   }
 }

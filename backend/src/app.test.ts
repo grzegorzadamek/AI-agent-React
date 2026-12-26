@@ -20,10 +20,23 @@ describe('notification settings API', () => {
   })
 
   it('requires authentication to update alert email settings', async () => {
-    const response = await request(app)
-      .put('/api/notification-settings')
-      .send({ alertEmail: 'alerts@example.com' })
+    const response = await request(app).put('/api/notification-settings').send({ alertEmail: 'alerts@example.com' })
 
     expect(response.status).toBe(401)
+  })
+})
+
+describe('state-changing request origin', () => {
+  it('rejects requests from an untrusted browser origin', async () => {
+    const response = await request(app).post('/api/auth/logout').set('Origin', 'https://attacker.example')
+
+    expect(response.status).toBe(403)
+    expect(response.body.error.code).toBe('FORBIDDEN_ORIGIN')
+  })
+
+  it('allows logout requests without an Origin header', async () => {
+    const response = await request(app).post('/api/auth/logout')
+
+    expect(response.status).toBe(204)
   })
 })
