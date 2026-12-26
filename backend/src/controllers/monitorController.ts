@@ -11,7 +11,7 @@ import { AppError } from '../utils/errors.js'
 const createMonitorSchema = z.object({
   name: z.string().trim().min(1).max(80),
   url: z.string().trim().url().max(2048),
-  intervalSeconds: z.union([z.literal(60), z.literal(300), z.literal(900)]).default(60),
+  intervalSeconds: z.union([z.literal(300), z.literal(900)]).default(300),
 })
 
 export const listMonitors = async (req: Request, res: Response, next: NextFunction) => {
@@ -29,7 +29,7 @@ export const createMonitor = async (req: Request, res: Response, next: NextFunct
     if (!req.user?.email) throw new AppError(401, 'UNAUTHORIZED', 'User not authenticated')
     const parsed = createMonitorSchema.safeParse(req.body)
     if (!parsed.success) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Podaj nazwę, poprawny adres URL i częstotliwość 1, 5 lub 15 minut.')
+      throw new AppError(400, 'VALIDATION_ERROR', 'Podaj nazwę, poprawny adres URL i częstotliwość 5 lub 15 minut.')
     }
 
     const monitor = await createMonitorRecord(req.user.email, parsed.data)

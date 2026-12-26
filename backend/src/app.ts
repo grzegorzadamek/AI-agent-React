@@ -19,6 +19,7 @@ import { env } from './config/env.js'
 import { authRoutes } from './routes/authRoutes.js'
 import { monitorRoutes } from './routes/monitorRoutes.js'
 import { notificationRoutes } from './routes/notificationRoutes.js'
+import { workerRoutes } from './routes/workerRoutes.js'
 import { sendError } from './utils/errors.js'
 
 export const app = express()
@@ -54,7 +55,7 @@ app.use('/api', (_req, res, next) => {
   next()
 })
 
-app.use('/api', authRoutes, monitorRoutes, notificationRoutes)
+app.use('/api', authRoutes, monitorRoutes, notificationRoutes, workerRoutes)
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   sendError(res, error)

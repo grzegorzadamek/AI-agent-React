@@ -3,6 +3,12 @@ import request from 'supertest'
 import { app } from './app.js'
 
 describe('monitor API cache headers', () => {
+  it('requires a valid GitHub Actions identity to run internal checks', async () => {
+    const response = await request(app).post('/api/internal/monitor-check')
+
+    expect(response.status).toBe(401)
+  })
+
   it('does not cache authenticated monitor responses', async () => {
     const response = await request(app).get('/api/monitors')
 

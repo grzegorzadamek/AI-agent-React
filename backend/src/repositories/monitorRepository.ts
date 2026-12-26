@@ -3,6 +3,7 @@ import type { Monitor, MonitorCheckResult } from '../types/monitor.js'
 import { AppError } from '../utils/errors.js'
 
 const COLLECTION = 'monitors'
+const MIN_CHECK_INTERVAL_SECONDS = 300
 
 const getDb = () => {
   if (!db) {
@@ -52,7 +53,9 @@ export const claimDueMonitor = async (id: string, now: string) => {
     const monitor = current.data() as Monitor | undefined
     if (!monitor?.enabled || monitor.nextCheckAt > now) return null
     transaction.update(ref, {
-      nextCheckAt: new Date(Date.now() + monitor.intervalSeconds * 1000).toISOString(),
+      nextCheckAt: new Date(
+        Date.now() + Math.max(monitor.intervalSeconds, MIN_CHECK_INTERVAL_SECONDS) * 1000,
+      ).toISOString(),
     })
     return monitor
   })

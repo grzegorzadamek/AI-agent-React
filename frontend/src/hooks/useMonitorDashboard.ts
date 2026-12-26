@@ -6,7 +6,7 @@ export function useMonitorDashboard() {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
-  const [intervalSeconds, setIntervalSeconds] = useState(60)
+  const [intervalSeconds, setIntervalSeconds] = useState(300)
 
   const monitorsQuery = useQuery({
     queryKey: ['monitors'],

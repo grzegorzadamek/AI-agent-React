@@ -4,7 +4,7 @@ This project uses a React frontend and an Express backend with Google OAuth, coo
 
 ## Uptime monitoring
 
-The authenticated dashboard can monitor up to 10 public HTTP/HTTPS URLs per account. Checks run every 1, 5, or 15 minutes, record response time and SSL certificate validity, and keep the latest check history in Firestore. A site is marked down and an alert is sent after three consecutive failed checks; a recovery message is sent when it comes back up.
+The authenticated dashboard can monitor up to 10 public HTTP/HTTPS URLs per account. Checks run every 5 or 15 minutes, record response time and SSL certificate validity, and keep the latest check history in Firestore. A site is marked down and an alert is sent after three consecutive failed checks; a recovery message is sent when it comes back up.
 
 Run the API and monitor worker as separate backend processes. For local development:
 
@@ -15,7 +15,7 @@ npm run dev
 npm run worker:dev
 ```
 
-Both processes need the backend's Firebase configuration. The worker must run continuously for scheduled checks. Users can change their alert recipient in the dashboard; it defaults to their Google sign-in email. To deliver alerts, configure `RESEND_API_KEY` and a verified `ALERT_FROM_EMAIL` address for Resend in the backend environment. The dashboard indicates when delivery is not configured, and the worker retries unsent status alerts on later checks.
+Both local processes need the backend's Firebase configuration. Production checks are triggered every five minutes by `.github/workflows/uptime-monitor.yml`. The workflow uses GitHub's short-lived OIDC token to call a protected Vercel endpoint; Firebase and email credentials stay in Vercel and are not copied to GitHub. This repository is public, so standard GitHub-hosted runners are free; scheduled runs are best-effort and may be delayed or skipped. The dashboard's minimum interval is therefore five minutes. Users can change their alert recipient in the dashboard; it defaults to their Google sign-in email. To deliver alerts, configure `RESEND_API_KEY` and a verified `ALERT_FROM_EMAIL` address for Resend in the backend's Vercel environment. The dashboard indicates when delivery is not configured, and the worker retries unsent status alerts on later checks.
 
 Only public IP addresses are accepted. Private, loopback, link-local, and reserved addresses are rejected both when adding a monitor and when following redirects during checks.
 
@@ -31,7 +31,7 @@ For a built non-Vercel deployment, run `npm run build`, then use `npm start` for
 - Controllers validate HTTP input and map service results to HTTP responses.
 - Services own authentication, monitor lifecycle, and alert policy.
 - `src/repositories/` owns Firestore persistence; external email delivery is isolated in `alertDeliveryService.ts`.
-- `src/worker.ts` runs monitor checks independently from the request-serving process.
+- `src/worker.ts` runs continuous checks for local or self-hosted deployments; `src/routes/workerRoutes.ts` exposes the protected scheduled-check endpoint, and `src/middleware/requireGitHubActionsWorker.ts` validates GitHub OIDC identity.
 
 ## Security model
 
@@ -285,11 +285,11 @@ ALLOWED_EMAILS=allowed@example.com
 2. In the frontend project's Vercel environment variables, set `VITE_API_BASE_URL=/api`. The frontend Vercel rewrite proxies these requests to the backend so session cookies remain first-party.
 3. Set the backend's `FRONTEND_URL` to the frontend's public URL.
 4. Set the backend's `GOOGLE_REDIRECT_URI` to `https://ai-agent-react-alpha.vercel.app/api/auth/google/callback` and add the exact same URL to the OAuth client's Authorized redirect URIs in Google Cloud Console.
-5. Keep the backend Vercel project's root directory set to `backend/`. Its `vercel.json` deploys the monitor worker as a Daemon alongside the API.
+5. Keep the backend Vercel project's root directory set to `backend/`. Vercel hosts the API; GitHub Actions runs monitor checks so the worker does not consume Vercel Daemon quota.
+6. Keep `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` in the backend's Vercel environment. Add `RESEND_API_KEY` and `ALERT_FROM_EMAIL` there if email alerts should be delivered. The GitHub workflow does not need repository secrets.
+7. Ensure GitHub Actions are enabled and the workflow is present on the repository's default branch. Run **Uptime monitor → Run workflow** once to verify OIDC authentication and Firestore access.
 
-The Daemon builds from `backend/Dockerfile` and runs `npm run worker`. Set the backend's required environment variables in Vercel, including `FIREBASE_SERVICE_ACCOUNT_JSON`; do not include credentials in the container image. After deployment, verify that one `monitor-worker` instance is running under the backend project's **Daemons** tab. The configured region is `fra1`; change it if another region is closer to your Firestore database.
-
-Vercel Daemons are in public beta. On the Hobby plan, one continuously running 1 GiB instance can use up its monthly 420 GB-hour provisioned-memory quota after about 17.5 days, so use a plan/quota suitable for uninterrupted monitoring.
+The workflow uses standard runners, which are free for public repositories. It invokes a Vercel Function, so that work also counts toward the backend project's included Vercel usage. GitHub scheduled runs are best-effort, not a continuous process or an uptime guarantee; checks may start late or be skipped during service load. Vercel, Firebase, and email providers can pause service or charge if usage exceeds their included free allowances.
 
 ### 5) Start the backend
 

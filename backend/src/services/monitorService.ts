@@ -65,6 +65,7 @@ export const getMonitorHistory = getMonitorHistoryRecords
 export const processDueMonitors = async () => {
   const now = new Date().toISOString()
   const dueMonitorIds = await getDueMonitorIds(now)
+  const processingErrors: unknown[] = []
 
   const processMonitor = async (monitorId: string) => {
     const claimed = await claimDueMonitor(monitorId, now)
@@ -128,10 +129,18 @@ export const processDueMonitors = async () => {
         monitorId: claimed.id,
         error,
       })
+      processingErrors.push(error)
     }
   }
 
   for (let index = 0; index < dueMonitorIds.length; index += 10) {
     await Promise.all(dueMonitorIds.slice(index, index + 10).map(processMonitor))
+  }
+
+  if (processingErrors.length > 0) {
+    throw new AggregateError(
+      processingErrors,
+      `Failed to process ${processingErrors.length} monitor check(s).`,
+    )
   }
 }

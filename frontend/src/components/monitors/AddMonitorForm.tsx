@@ -71,7 +71,6 @@ export function AddMonitorForm({
             onChange={(event) => setIntervalSeconds(Number(event.target.value))}
             className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-zinc-100 outline-none focus:border-zinc-500"
           >
-            <option value={60}>{t('monitors.oneMinute')}</option>
             <option value={300}>{t('monitors.fiveMinutes')}</option>
             <option value={900}>{t('monitors.fifteenMinutes')}</option>
           </select>

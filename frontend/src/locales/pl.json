@@ -35,7 +35,6 @@
     "namePlaceholder": "Moja strona",
     "url": "Adres URL",
     "interval": "Częstotliwość sprawdzania",
-    "oneMinute": "Co minutę",
     "fiveMinutes": "Co 5 minut",
     "fifteenMinutes": "Co 15 minut",
     "add": "Dodaj monitor",
