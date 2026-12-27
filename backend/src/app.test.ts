@@ -9,6 +9,13 @@ describe('monitor API cache headers', () => {
     expect(response.status).toBe(401)
   })
 
+  it('does not authorize Cloudflare worker checks without a configured secret', async () => {
+    const response = await request(app).post('/api/internal/cloudflare-monitor-check')
+
+    expect(response.status).toBe(503)
+    expect(response.body.error.code).toBe('WORKER_AUTH_NOT_CONFIGURED')
+  })
+
   it('does not cache authenticated monitor responses', async () => {
     const response = await request(app).get('/api/monitors')
 

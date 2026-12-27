@@ -1,0 +1,10 @@
+name = "ai-agent-react-uptime-cron"
+main = "src/index.js"
+compatibility_date = "2026-12-27"
+workers_dev = true
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+UPTIME_ENDPOINT_URL = "https://ai-agent-react-75w5-alpha.vercel.app/api/internal/cloudflare-monitor-check"

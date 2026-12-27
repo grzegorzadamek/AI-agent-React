@@ -15,7 +15,30 @@ npm run dev
 npm run worker:dev
 ```
 
-Both local processes need the backend's Firebase configuration. Production checks are triggered every five minutes by `.github/workflows/uptime-monitor.yml`. The workflow uses GitHub's short-lived OIDC token to call a protected Vercel endpoint; Firebase and email credentials stay in Vercel and are not copied to GitHub. This repository is public, so standard GitHub-hosted runners are free; scheduled runs are best-effort and may be delayed or skipped. The dashboard's minimum interval is therefore five minutes. Users can change their alert recipient in the dashboard; it defaults to their Google sign-in email. To deliver alerts, configure `RESEND_API_KEY` and a verified `ALERT_FROM_EMAIL` address for Resend in the backend's Vercel environment. The dashboard indicates when delivery is not configured, and the worker retries unsent status alerts on later checks.
+Both local processes need the backend's Firebase configuration. The current GitHub Actions schedule is retained as a temporary fallback, but its scheduled events are best-effort and have produced multi-hour gaps. The intended production scheduler is a Cloudflare Workers Cron Trigger calling a protected Vercel endpoint. Keep the GitHub fallback until the Cloudflare trigger is deployed and verified.
+
+### Activate the Cloudflare scheduled worker
+
+The Cloudflare Workers Free plan allows Cron Triggers and up to 100,000 requests per day. A five-minute trigger uses 288 requests per day and does not require an always-on computer. It still has no strict timing SLA.
+
+1. Create or use a Cloudflare account on the Free plan.
+2. Generate a private random secret, for example with `openssl rand -hex 32`. Do not commit it or send it in chat.
+3. In the Vercel backend project's **Production** environment variables, set `UPTIME_WORKER_SECRET` to that secret and redeploy the backend.
+4. From the repository, deploy the Worker and set the same value as a Cloudflare secret:
+
+   ```bash
+   cd cloudflare/uptime-cron
+   npx wrangler login
+   npx wrangler secret put UPTIME_WORKER_SECRET
+   npx wrangler deploy
+   ```
+
+   `wrangler secret put` prompts for the value. The Worker endpoint and five-minute Cron Trigger are configured in `wrangler.toml`.
+5. In Cloudflare, confirm successful invocations and the `{"success":true}` response in Worker logs. Only after that, remove the `schedule` trigger from `.github/workflows/uptime-monitor.yml`; keep `workflow_dispatch` for manual testing.
+
+The backend's `POST /api/internal/cloudflare-monitor-check` endpoint fails closed unless `UPTIME_WORKER_SECRET` is configured and the matching bearer token is supplied. The existing GitHub OIDC endpoint remains separate. Never put the secret in source control or GitHub Actions.
+
+Users can change their alert recipient in the dashboard; it defaults to their Google sign-in email. To deliver alerts, configure `RESEND_API_KEY` and a verified `ALERT_FROM_EMAIL` address for Resend in the backend's Vercel environment. The dashboard indicates when delivery is not configured, and the worker retries unsent status alerts on later checks.
 
 Only public IP addresses are accepted. Private, loopback, link-local, and reserved addresses are rejected both when adding a monitor and when following redirects during checks.
 
@@ -31,7 +54,7 @@ For a built non-Vercel deployment, run `npm run build`, then use `npm start` for
 - Controllers validate HTTP input and map service results to HTTP responses.
 - Services own authentication, monitor lifecycle, and alert policy.
 - `src/repositories/` owns Firestore persistence; external email delivery is isolated in `alertDeliveryService.ts`.
-- `src/worker.ts` runs continuous checks for local or self-hosted deployments; `src/routes/workerRoutes.ts` exposes the protected scheduled-check endpoint, and `src/middleware/requireGitHubActionsWorker.ts` validates GitHub OIDC identity.
+- `src/worker.ts` runs continuous checks for local or self-hosted deployments; `src/routes/workerRoutes.ts` exposes protected scheduled-check endpoints for GitHub Actions OIDC and Cloudflare bearer-secret authentication.
 
 ## Security model
 
@@ -43,6 +66,7 @@ For a built non-Vercel deployment, run `npm run build`, then use `npm start` for
 - Check the browser `Origin` on state-changing API routes; non-browser clients may omit the header.
 - Apply security headers, request-size limits, and endpoint-specific rate limits.
 - Restrict monitor checks to public IP addresses, pin DNS results for each request, and validate every redirect before following it.
+- Keep `UPTIME_WORKER_SECRET` only in Vercel and Cloudflare secret stores; use a random value of at least 32 characters.
 
 ## Endpoints
 

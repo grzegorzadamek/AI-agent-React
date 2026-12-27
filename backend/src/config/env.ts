@@ -13,6 +13,7 @@ const envSchema = z.object({
   FIREBASE_PROJECT_ID: z.string().min(1),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
   GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
+  UPTIME_WORKER_SECRET: z.string().min(32).optional(),
   ALLOWED_EMAILS: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   ALERT_FROM_EMAIL: z.string().email().optional(),
