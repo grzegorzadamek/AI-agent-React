@@ -19,7 +19,9 @@ Both local processes need the backend's Firebase configuration. The current GitH
 
 ### Activate the Cloudflare scheduled worker
 
-The Cloudflare Workers Free plan allows Cron Triggers and up to 100,000 requests per day. A five-minute trigger uses 288 requests per day and does not require an always-on computer. It still has no strict timing SLA.
+The Cloudflare Workers Free plan allows Cron Triggers and up to 100,000 requests per day. The scheduler polls Vercel every minute (1,440 requests per day) and does not require an always-on computer. This is within Cloudflare Free and Vercel Hobby's included invocation quotas, but neither service provides a strict timing SLA. Polling every minute does not change each monitor's configured 5- or 15-minute check interval.
+
+Do not lower the actual monitor interval to one minute while using Firestore's free quota. Each successful check currently performs three Firestore writes (claiming the monitor, updating its status, and recording history). Ten monitors checked every minute would use approximately 43,200 writes per day, exceeding Firestore's 20,000-write free quota. Ten monitors at five-minute intervals use approximately 8,640 writes per day, before other application writes.
 
 1. Create or use a Cloudflare account on the Free plan.
 2. Generate a private random secret, for example with `openssl rand -hex 32`. Do not commit it or send it in chat.
