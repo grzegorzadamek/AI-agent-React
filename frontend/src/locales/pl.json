@@ -40,6 +40,7 @@
     "add": "Dodaj monitor",
     "adding": "Dodaję…",
     "listTitle": "Twoje strony",
+    "listDescription": "Dostępność, czas odpowiedzi i certyfikaty SSL w jednym miejscu.",
     "downCount": "Niedziałające: {{count}}",
     "loading": "Wczytywanie monitorów…",
     "loadError": "Nie udało się pobrać monitorów. Sprawdź połączenie z serwerem.",
