@@ -1,9 +1,10 @@
 import type { NextFunction, Request, Response } from 'express'
 import { AppError } from '../utils/errors.js'
 import { verifyAccessToken } from '../services/tokenService.js'
-import { ACCESS_TOKEN_COOKIE, getCookie } from '../utils/sessionCookies.js'
+import { isEmailAllowed } from '../services/userService.js'
+import { ACCESS_TOKEN_COOKIE, clearSessionCookies, getCookie } from '../utils/sessionCookies.js'
 
-export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
+export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   const authorization = req.headers.authorization
   const accessToken = authorization?.startsWith('Bearer ')
     ? authorization.slice(7).trim()
@@ -13,8 +14,18 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
     return next(new AppError(401, 'UNAUTHORIZED', 'Missing or invalid bearer token'))
   }
 
+  let payload: ReturnType<typeof verifyAccessToken>
   try {
-    const payload = verifyAccessToken(accessToken)
+    payload = verifyAccessToken(accessToken)
+  } catch {
+    return next(new AppError(401, 'UNAUTHORIZED', 'Invalid or expired session'))
+  }
+
+  try {
+    if (!(await isEmailAllowed(payload.email))) {
+      clearSessionCookies(res)
+      return next(new AppError(401, 'UNAUTHORIZED', 'User is not authorized'))
+    }
 
     req.user = {
       id: payload.sub,
@@ -25,7 +36,7 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
     }
 
     return next()
-  } catch {
-    return next(new AppError(401, 'UNAUTHORIZED', 'Invalid or expired session'))
+  } catch (error) {
+    return next(error)
   }
 }

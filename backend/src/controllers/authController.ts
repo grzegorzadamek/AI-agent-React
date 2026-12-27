@@ -139,6 +139,13 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
 
     refreshSchema.parse({ refreshToken })
     const decoded = verifyRefreshToken(refreshToken)
+
+    if (!(await isEmailAllowed(decoded.email))) {
+      clearSessionCookies(res)
+      await revokeRefreshToken(refreshToken, decoded.exp * 1000)
+      throw new AppError(401, 'UNAUTHORIZED', 'User is not authorized')
+    }
+
     const user = await getUserByEmail(decoded.email)
 
     if (!user) {
