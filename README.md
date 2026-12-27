@@ -15,7 +15,7 @@ npm run dev
 npm run worker:dev
 ```
 
-Both local processes need the backend's Firebase configuration. The current GitHub Actions schedule is retained as a temporary fallback, but its scheduled events are best-effort and have produced multi-hour gaps. The intended production scheduler is a Cloudflare Workers Cron Trigger calling a protected Vercel endpoint. Keep the GitHub fallback until the Cloudflare trigger is deployed and verified.
+Both local processes need the backend's Firebase configuration. Production checks are scheduled by a Cloudflare Workers Cron Trigger calling a protected Vercel endpoint. GitHub Actions is retained for manual testing only; its scheduled events were best-effort and produced multi-hour gaps.
 
 ### Activate the Cloudflare scheduled worker
 
@@ -35,8 +35,8 @@ Do not lower the actual monitor interval to one minute while using Firestore's f
    npx wrangler deploy
    ```
 
-   `wrangler secret put` prompts for the value. The Worker endpoint and five-minute Cron Trigger are configured in `wrangler.toml`.
-5. In Cloudflare, confirm successful invocations and the `{"success":true}` response in Worker logs. Only after that, remove the `schedule` trigger from `.github/workflows/uptime-monitor.yml`; keep `workflow_dispatch` for manual testing.
+   `wrangler secret put` prompts for the value. The Worker endpoint and one-minute Cron Trigger are configured in `wrangler.toml`.
+5. In Cloudflare, confirm successful invocations and the `{"success":true}` response in Worker logs. The GitHub Actions `schedule` trigger is disabled in this repository to prevent duplicate checks; `workflow_dispatch` remains available for manual testing.
 
 The backend's `POST /api/internal/cloudflare-monitor-check` endpoint fails closed unless `UPTIME_WORKER_SECRET` is configured and the matching bearer token is supplied. The existing GitHub OIDC endpoint remains separate. Never put the secret in source control or GitHub Actions.
 
